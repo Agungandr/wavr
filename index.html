@@ -1,0 +1,2032 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WAVR — Music Visualizer v6</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Italiana&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #080808;
+  --surface: #111111;
+  --border: rgba(255,255,255,0.07);
+  --text: #e8e2d9;
+  --muted: #5a5550;
+  --accent: #c8a96e;
+  --accent2: #7eb8c8;
+  --red: #e05a5a;
+  --green: #7ec87e;
+  --panel-w: 320px;
+}
+
+html, body { width:100%; height:100%; background:var(--bg); color:var(--text); font-family:'DM Sans',sans-serif; overflow:hidden; }
+
+/* ── CANVAS ── */
+#stage { position:fixed; inset:0; width:100%; height:100%; display:block; }
+
+/* ── PANEL ── */
+#panel {
+  position:fixed; top:0; right:0;
+  width:var(--panel-w); height:100%;
+  background:rgba(8,8,8,0.85);
+  backdrop-filter:blur(24px);
+  border-left:1px solid var(--border);
+  display:flex; flex-direction:column;
+  padding:0; z-index:10;
+  transition:transform 0.5s cubic-bezier(0.77,0,0.175,1), opacity 0.5s ease;
+}
+#panel.hidden { transform:translateX(100%); opacity:0; pointer-events:none; }
+
+/* Scrollable content inside panel */
+#panel-scroll {
+  flex:1; overflow-y:auto; overflow-x:hidden;
+  padding:28px 24px 16px;
+  display:flex; flex-direction:column; gap:20px;
+}
+#panel-scroll::-webkit-scrollbar { width:3px; }
+#panel-scroll::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+
+/* Panel footer (fixed bottom) */
+#panel-footer { padding:16px 24px 20px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:10px; }
+
+.panel-header { display:flex; align-items:center; justify-content:space-between; }
+.logo { font-family:'Italiana',serif; font-size:26px; letter-spacing:0.12em; color:var(--accent); }
+.logo span { color:var(--text); }
+.logo sub { font-size:11px; color:var(--muted); vertical-align:super; font-family:'DM Sans',sans-serif; letter-spacing:0.05em; }
+
+.section-label { font-size:10px; font-weight:500; letter-spacing:0.18em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+
+/* Upload zones */
+.upload-zone {
+  border:1px dashed var(--border); border-radius:10px; padding:14px 12px;
+  cursor:pointer; transition:border-color 0.2s, background 0.2s;
+  position:relative; overflow:hidden;
+}
+.upload-zone:hover { border-color:var(--accent); background:rgba(200,169,110,0.04); }
+.upload-zone.loaded { border-color:rgba(200,169,110,0.4); border-style:solid; }
+.upload-zone input[type=file] { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; }
+.uz-inner { display:flex; align-items:center; gap:10px; pointer-events:none; }
+.uz-icon { width:32px; height:32px; border-radius:7px; background:rgba(255,255,255,0.04); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.uz-icon svg { width:16px; height:16px; stroke:var(--accent); fill:none; stroke-width:1.6; }
+.uz-text { font-size:11px; color:var(--muted); line-height:1.5; overflow:hidden; }
+.uz-text strong { display:block; font-size:12px; color:var(--text); font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+
+/* Lyrics upload — special color */
+.upload-zone.lyrics-zone .uz-icon svg { stroke:var(--accent2); }
+.upload-zone.lyrics-zone:hover { border-color:var(--accent2); background:rgba(126,184,200,0.04); }
+.upload-zone.lyrics-zone.loaded { border-color:rgba(126,184,200,0.4); }
+
+/* BG upload */
+.upload-zone.bg-zone .uz-icon svg { stroke:#a8d9a0; }
+.upload-zone.bg-zone:hover { border-color:#a8d9a0; background:rgba(168,217,160,0.04); }
+.upload-zone.bg-zone.loaded { border-color:rgba(168,217,160,0.4); }
+
+/* Text inputs */
+.field input, .field select {
+  width:100%; background:rgba(255,255,255,0.03); border:1px solid var(--border);
+  border-radius:8px; color:var(--text); font-family:inherit; font-size:13px;
+  padding:9px 11px; outline:none; transition:border-color 0.2s;
+}
+.field input:focus, .field select:focus { border-color:var(--accent); }
+.field input::placeholder { color:var(--muted); }
+.field select { cursor:pointer; }
+.field select option { background:#111; }
+
+/* Style selector */
+.style-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+.style-btn {
+  background:rgba(255,255,255,0.03); border:1px solid var(--border);
+  border-radius:8px; color:var(--muted); font-family:inherit; font-size:11px;
+  font-weight:500; letter-spacing:0.05em; padding:8px 6px; cursor:pointer;
+  transition:all 0.2s; text-transform:uppercase;
+}
+.style-btn:hover { border-color:var(--accent2); color:var(--accent2); }
+.style-btn.active { border-color:var(--accent); color:var(--accent); background:rgba(200,169,110,0.08); }
+
+/* Color dots */
+.color-row { display:flex; gap:7px; flex-wrap:wrap; }
+.color-dot {
+  width:20px; height:20px; border-radius:50%; cursor:pointer;
+  border:2px solid transparent; transition:transform 0.15s, border-color 0.15s;
+}
+.color-dot:hover { transform:scale(1.2); }
+.color-dot.active { border-color:#fff; transform:scale(1.15); }
+
+.divider { height:1px; background:var(--border); flex-shrink:0; }
+
+/* Cover preview */
+#cover-preview {
+  width:100%; aspect-ratio:1; border-radius:10px;
+  background:rgba(255,255,255,0.02); border:1px dashed var(--border);
+  background-size:cover; background-position:center; display:none; margin-top:10px;
+}
+
+/* Lyrics preview chips */
+#lyrics-info {
+  display:none; margin-top:8px;
+  font-size:11px; color:var(--accent2);
+  display:flex; align-items:center; gap:6px;
+}
+#lyrics-info .lyr-count {
+  background:rgba(126,184,200,0.12); border:1px solid rgba(126,184,200,0.25);
+  border-radius:20px; padding:2px 9px; font-size:10px; letter-spacing:0.08em;
+}
+
+/* ── BOTTOM CONTROLS ── */
+.controls-row { display:flex; gap:8px; align-items:center; }
+
+.btn-play {
+  flex:1; height:46px; border-radius:11px; border:none;
+  background:var(--accent); color:#111; font-family:inherit;
+  font-size:12px; font-weight:500; letter-spacing:0.08em; cursor:pointer;
+  transition:background 0.2s, transform 0.1s;
+  display:flex; align-items:center; justify-content:center; gap:7px;
+}
+.btn-play:hover { background:#d9bc82; }
+.btn-play:active { transform:scale(0.97); }
+.btn-play svg { width:14px; height:14px; fill:#111; }
+
+.btn-icon {
+  width:46px; height:46px; border-radius:11px; border:1px solid var(--border);
+  background:rgba(255,255,255,0.03); color:var(--muted); cursor:pointer;
+  transition:border-color 0.2s, color 0.2s, background 0.2s;
+  display:flex; align-items:center; justify-content:center; flex-shrink:0;
+}
+.btn-icon:hover { border-color:var(--text); color:var(--text); }
+.btn-icon svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6; }
+
+/* Export button — full width, distinct style */
+#btn-export {
+  width:100%; height:44px; border-radius:11px;
+  border:1px solid rgba(126,184,200,0.3);
+  background:rgba(126,184,200,0.07); color:var(--accent2);
+  font-family:inherit; font-size:12px; font-weight:500; letter-spacing:0.08em;
+  cursor:pointer; transition:all 0.2s;
+  display:flex; align-items:center; justify-content:center; gap:8px;
+}
+#btn-export:hover { background:rgba(126,184,200,0.14); border-color:rgba(126,184,200,0.5); }
+#btn-export:disabled { opacity:0.35; cursor:not-allowed; }
+#btn-export svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.6; }
+#btn-export.recording {
+  border-color:rgba(224,90,90,0.5); background:rgba(224,90,90,0.1); color:var(--red);
+  animation:rec-pulse 1.2s ease-in-out infinite;
+}
+@keyframes rec-pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
+
+/* ── TOGGLE PANEL ── */
+#toggle-panel {
+  position:fixed; top:20px; right:20px; z-index:20;
+  width:38px; height:38px; border-radius:9px;
+  background:rgba(8,8,8,0.75); border:1px solid var(--border);
+  backdrop-filter:blur(10px); color:var(--muted); cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  transition:color 0.2s, border-color 0.2s, right 0.5s cubic-bezier(0.77,0,0.175,1);
+}
+#toggle-panel:hover { color:var(--text); border-color:rgba(255,255,255,0.18); }
+#toggle-panel svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.6; }
+body.panel-visible #toggle-panel { right:calc(var(--panel-w) + 12px); }
+
+/* ── PROGRESS BAR ── */
+#progress-wrap {
+  position:fixed; bottom:26px; left:50%; transform:translateX(-50%);
+  width:min(520px, 70vw); z-index:10; opacity:0; transition:opacity 0.4s;
+}
+#progress-wrap.visible { opacity:1; }
+#progress-bar-bg {
+  width:100%; height:3px; background:rgba(255,255,255,0.1);
+  border-radius:3px; overflow:hidden; cursor:pointer;
+}
+#progress-bar-fill { height:100%; width:0%; background:var(--accent); border-radius:3px; transition:width 0.1s linear; }
+#time-display { margin-top:7px; text-align:center; font-size:11px; color:var(--muted); letter-spacing:0.1em; }
+
+/* ── STATUS ── */
+#status {
+  font-size:10px; letter-spacing:0.15em; text-transform:uppercase;
+  color:var(--muted); display:flex; align-items:center; gap:5px;
+}
+#status .dot { width:5px; height:5px; border-radius:50%; background:var(--muted); transition:background 0.3s; }
+#status.playing .dot { background:var(--accent); animation:pulse-dot 1s ease-in-out infinite; }
+#status.recording .dot { background:var(--red); animation:pulse-dot 0.6s ease-in-out infinite; }
+@keyframes pulse-dot { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ── EXPORT OVERLAY ── */
+#export-overlay {
+  position:fixed; inset:0; z-index:100;
+  background:rgba(0,0,0,0.88); backdrop-filter:blur(8px);
+  display:none; flex-direction:column; align-items:center; justify-content:center; gap:20px;
+}
+#export-overlay.visible { display:flex; }
+.export-box {
+  background:#111; border:1px solid var(--border); border-radius:16px;
+  padding:32px 36px; max-width:380px; width:90%; text-align:center;
+}
+.export-box h2 { font-family:'Italiana',serif; font-size:22px; color:var(--text); margin-bottom:6px; }
+.export-box p { font-size:12px; color:var(--muted); line-height:1.6; margin-bottom:20px; }
+.export-progress-bar {
+  width:100%; height:4px; background:rgba(255,255,255,0.06); border-radius:4px; overflow:hidden; margin-bottom:8px;
+}
+.export-progress-fill { height:100%; background:var(--accent2); border-radius:4px; width:0%; transition:width 0.3s; }
+.export-status-text { font-size:11px; color:var(--accent2); letter-spacing:0.08em; }
+#btn-cancel-export {
+  margin-top:16px; background:transparent; border:1px solid var(--border);
+  color:var(--muted); font-family:inherit; font-size:12px; border-radius:8px;
+  padding:8px 20px; cursor:pointer; transition:color 0.2s, border-color 0.2s;
+}
+#btn-cancel-export:hover { color:var(--text); border-color:rgba(255,255,255,0.2); }
+
+/* ── TOAST ── */
+#toast {
+  position:fixed; bottom:70px; left:50%; transform:translateX(-50%) translateY(10px);
+  background:#1a1a1a; border:1px solid var(--border); border-radius:10px;
+  padding:10px 18px; font-size:12px; color:var(--text); z-index:200;
+  opacity:0; pointer-events:none; transition:opacity 0.3s, transform 0.3s;
+  white-space:nowrap;
+}
+#toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+#toast.success { border-color:rgba(126,200,126,0.4); color:var(--green); }
+#toast.error { border-color:rgba(224,90,90,0.4); color:var(--red); }
+
+/* ── LYRICS DISPLAY on canvas overlay ── */
+/* Rendered on canvas, no DOM element needed */
+
+</style>
+</head>
+<body class="panel-visible">
+
+<canvas id="stage"></canvas>
+
+<!-- TOGGLE PANEL -->
+<button id="toggle-panel" title="Hide/Show Controls (H)">
+  <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+</button>
+
+<!-- PROGRESS BAR -->
+<div id="progress-wrap">
+  <div id="progress-bar-bg"><div id="progress-bar-fill"></div></div>
+  <div id="time-display">0:00 / 0:00</div>
+</div>
+
+<!-- EXPORT OVERLAY -->
+<div id="export-overlay">
+  <div class="export-box">
+    <h2>Exporting Video</h2>
+    <p>Merekam visualisasi ke file <strong>.webm</strong>. Proses berlangsung real-time — tunggu hingga lagu selesai atau klik Cancel.</p>
+    <div class="export-progress-bar"><div class="export-progress-fill" id="export-prog-fill"></div></div>
+    <div class="export-status-text" id="export-status-text">Initializing...</div>
+    <button id="btn-cancel-export">Cancel Export</button>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<!-- ═══════════════════════════ PANEL ═══════════════════════════ -->
+<div id="panel">
+  <div id="panel-scroll">
+
+    <!-- Header -->
+    <div class="panel-header">
+      <div class="logo">WAV<span>R</span><sub>v6</sub></div>
+      <div id="status"><div class="dot"></div><span>Standby</span></div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- AUDIO -->
+    <div>
+      <div class="section-label">Audio File</div>
+      <label class="upload-zone" id="audio-zone">
+        <input type="file" id="audio-input" accept="audio/*">
+        <div class="uz-inner">
+          <div class="uz-icon"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+          <div class="uz-text"><strong id="audio-name">Upload Audio</strong>MP3, WAV, OGG, FLAC</div>
+        </div>
+      </label>
+    </div>
+
+    <!-- COVER -->
+    <div>
+      <div class="section-label">Cover Art (Label Disc)</div>
+      <label class="upload-zone" id="cover-zone">
+        <input type="file" id="cover-input" accept="image/*">
+        <div class="uz-inner">
+          <div class="uz-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
+          <div class="uz-text"><strong id="cover-name">Upload Cover</strong>Tampil di tengah disc</div>
+        </div>
+      </label>
+      <div id="cover-preview"></div>
+    </div>
+
+    <!-- BACKGROUND -->
+    <div>
+      <div class="section-label">Background Layar</div>
+      <label class="upload-zone bg-zone" id="bg-zone">
+        <input type="file" id="bg-input" accept="image/*">
+        <div class="uz-inner">
+          <div class="uz-icon"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+          <div class="uz-text"><strong id="bg-name">Upload Background</strong>Gambar latar layar penuh</div>
+        </div>
+      </label>
+    </div>
+
+    <!-- DISC MODE TOGGLE -->
+    <div>
+      <div class="section-label">Mode Disc</div>
+      <div class="style-grid" style="grid-template-columns:1fr 1fr;">
+        <button class="style-btn" id="disc-vinyl-btn" data-disc="vinyl">💿 Vinyl</button>
+        <button class="style-btn active" id="disc-dvd-btn" data-disc="dvd">📀 DVD</button>
+      </div>
+    </div>
+
+    <!-- LYRICS -->
+    <div>
+      <div class="section-label">Lirik</div>
+
+      <!-- Auto-generate card -->
+      <div id="auto-lyric-card" style="background:rgba(126,184,200,0.07);border:1px solid rgba(126,184,200,0.18);border-radius:10px;padding:12px 14px;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#7eb8c8" stroke-width="1.8"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"/><path d="M12 8v4l3 3"/></svg>
+          <span style="font-size:11px;color:var(--accent2);font-weight:500;letter-spacing:0.08em;">AUTO-GENERATE LIRIK</span>
+        </div>
+        <p style="font-size:10px;color:var(--muted);line-height:1.6;margin-bottom:10px;">Isi Judul & Artis di bawah, lalu klik Generate. Claude AI akan buat lirik dalam format LRC otomatis.</p>
+        <button id="btn-gen-lyrics" style="width:100%;height:36px;border-radius:8px;border:1px solid rgba(126,184,200,0.35);background:rgba(126,184,200,0.12);color:var(--accent2);font-family:inherit;font-size:11px;font-weight:500;letter-spacing:0.1em;cursor:pointer;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:7px;">
+          <svg id="gen-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5,3 19,12 5,21"/></svg>
+          <span id="gen-label">GENERATE LIRIK</span>
+        </button>
+        <div id="gen-status" style="font-size:10px;color:var(--muted);text-align:center;margin-top:7px;display:none;"></div>
+      </div>
+
+      <!-- Manual upload fallback -->
+      <label class="upload-zone lyrics-zone" id="lyrics-zone">
+        <input type="file" id="lyrics-input" accept=".srt,.lrc,.txt">
+        <div class="uz-inner">
+          <div class="uz-icon"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+          <div class="uz-text"><strong id="lyrics-name">Upload .SRT / .LRC</strong>Atau gunakan auto-generate</div>
+        </div>
+      </label>
+      <div id="lyrics-info" style="display:none;margin-top:8px;">
+        <span class="lyr-count" id="lyr-count">0 baris</span>
+        <span style="color:var(--muted);font-size:10px;margin-left:6px;" id="lyr-format">—</span>
+        <button id="btn-clear-lyrics" style="margin-left:auto;background:transparent;border:none;color:var(--muted);font-size:10px;cursor:pointer;padding:2px 6px;border-radius:4px;" title="Hapus lirik">✕</button>
+      </div>
+    </div>
+
+    <!-- LYRICS STYLE -->
+    <div id="lyrics-style-section" style="display:none">
+      <div class="section-label">Posisi Lirik</div>
+      <div class="field">
+        <select id="lyrics-position">
+          <option value="bottom-center">Bawah Tengah</option>
+          <option value="top-center">Atas Tengah</option>
+          <option value="center">Tengah Layar</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- TRACK INFO -->
+    <div>
+      <div class="section-label">Track Info</div>
+      <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="field"><input type="text" id="input-title" placeholder="Judul Lagu..." value="Untitled Track"></div>
+        <div class="field"><input type="text" id="input-artist" placeholder="Nama Artis..." value="Unknown Artist"></div>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <!-- VISUALIZER STYLE -->
+    <div>
+      <div class="section-label">Visualizer Style</div>
+      <div class="style-grid">
+        <button class="style-btn active" data-style="circular">Circular</button>
+        <button class="style-btn" data-style="bars">Bars</button>
+        <button class="style-btn" data-style="wave">Wave</button>
+        <button class="style-btn" data-style="mirror">Mirror</button>
+        <button class="style-btn" data-style="bass">🔊 Bass</button>
+        <button class="style-btn" data-style="treble">🎵 Treble</button>
+        <button class="style-btn" data-style="high">✨ High</button>
+      </div>
+    </div>
+
+    <!-- COLOR ACCENT -->
+    <div>
+      <div class="section-label">Accent Color</div>
+      <div class="color-row">
+        <div class="color-dot active" data-color="#c8a96e" style="background:#c8a96e"></div>
+        <div class="color-dot" data-color="#7eb8c8" style="background:#7eb8c8"></div>
+        <div class="color-dot" data-color="#a8d9a0" style="background:#a8d9a0"></div>
+        <div class="color-dot" data-color="#d4a0c8" style="background:#d4a0c8"></div>
+        <div class="color-dot" data-color="#e08870" style="background:#e08870"></div>
+        <div class="color-dot" data-color="#f0e080" style="background:#f0e080"></div>
+        <div class="color-dot" data-color="#ffffff" style="background:#ffffff"></div>
+      </div>
+    </div>
+
+    <!-- EXPORT SETTINGS -->
+    <div>
+      <div class="section-label">Export Settings</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="field">
+          <select id="export-quality">
+            <option value="8000000">High Quality (8 Mbps)</option>
+            <option value="4000000" selected>Medium (4 Mbps)</option>
+            <option value="2000000">Low (2 Mbps)</option>
+          </select>
+        </div>
+        <div class="field">
+          <select id="export-fps">
+            <option value="60">60 FPS</option>
+            <option value="30" selected>30 FPS</option>
+            <option value="24">24 FPS</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /panel-scroll -->
+
+  <!-- PANEL FOOTER -->
+  <div id="panel-footer">
+    <!-- Play controls -->
+    <div class="controls-row">
+      <button class="btn-play" id="btn-play">
+        <svg id="play-icon" viewBox="0 0 24 24"><polygon points="5,3 19,12 5,21"/></svg>
+        <span id="play-label">PLAY</span>
+      </button>
+      <button class="btn-icon" id="btn-stop" title="Stop">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="btn-icon" id="btn-restart" title="Restart">
+        <svg viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.95"/></svg>
+      </button>
+    </div>
+    <!-- Export button -->
+    <button id="btn-export" disabled>
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg>
+      <span id="export-label">EXPORT VIDEO (.webm)</span>
+    </button>
+  </div>
+
+</div><!-- /panel -->
+
+<!-- ═══════════════════════════ SCRIPT ═══════════════════════════ -->
+<script>
+// ════════════════════════════════════════════
+//  WAVR v2 — Core Engine
+// ════════════════════════════════════════════
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+
+// ── State
+let audioCtx, analyser, source, audioBuffer;
+let coverImg = null;
+let bgImg    = null;          // ← separate background image
+let isPlaying = false;
+let startTime = 0, pauseOffset = 0;
+let animId = null;
+let vizStyle = 'circular';
+let discMode = 'dvd';         // 'vinyl' | 'dvd'
+let accentColor = '#c8a96e';
+let beatScale = 1.0, beatTarget = 1.0;
+let bassEnergy = 0, smoothBass = 0;
+let title = 'Untitled Track', artist = 'Unknown Artist';
+let dataArray, bufferLength;
+let particles = [];
+let bgOffscreen = null;
+let dvdOffscreen = null;      // cached DVD texture
+let lastDvdRadius = 0;
+let dvdHueShift = 0;          // animated rainbow hue rotation
+
+// ── Disc rotation state (shared vinyl + dvd)
+let vinylAngle = 0;
+let vinylRPM   = 3.8;
+let vinylSpeed = 0;
+let vinylOffscreen = null;
+let lastVinylRadius = 0;
+
+// ── Visualizer freq-band state
+let smoothedBands = new Float32Array(256).fill(0); // per-bin smoothed values
+let bassRingHistory = new Array(90).fill(0);        // for bass pulse ring
+let fireParticles = [];                              // for Bass mode fire
+
+// ── Lyrics state
+let lyricsLines = [];    // [{time: seconds, text: string}]
+let lyricsFormat = '';   // 'lrc' | 'srt'
+let currentLyric = '';
+let prevLyric = '';
+let lyricAlpha = 0;
+let lyricPosition = 'bottom-center';
+
+// ── Recording state
+let mediaRecorder = null;
+let recordedChunks = [];
+let isRecording = false;
+let exportCancelled = false;
+
+// ── roundRect polyfill for older Chromium
+if (!CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+    if(typeof r==='number') r=[r,r,r,r];
+    this.moveTo(x+r[0],y);
+    this.lineTo(x+w-r[1],y); this.quadraticCurveTo(x+w,y,x+w,y+r[1]);
+    this.lineTo(x+w,y+h-r[2]); this.quadraticCurveTo(x+w,y+h,x+w-r[2],y+h);
+    this.lineTo(x+r[3],y+h); this.quadraticCurveTo(x,y+h,x,y+h-r[3]);
+    this.lineTo(x,y+r[0]); this.quadraticCurveTo(x,y,x+r[0],y);
+    this.closePath(); return this;
+  };
+}
+
+// ── Resize
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  bgOffscreen = null;
+  vinylOffscreen = null;
+  dvdOffscreen = null;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ════════════════════════════════════════════
+//  AUDIO ENGINE
+// ════════════════════════════════════════════
+async function setupAudio(arrayBuffer) {
+  if (audioCtx) audioCtx.close();
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0.82;
+  bufferLength = analyser.frequencyBinCount;
+  dataArray = new Uint8Array(bufferLength);
+  audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+  return audioBuffer;
+}
+
+function playFrom(offset = 0) {
+  if (!audioBuffer || !audioCtx) return;
+  if (source) { try { source.stop(); } catch(e){} }
+  source = audioCtx.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(analyser);
+  analyser.connect(audioCtx.destination);
+  source.start(0, offset);
+  startTime = audioCtx.currentTime - offset;
+  source.onended = () => { if (isPlaying && !isRecording) stopAudio(); };
+}
+
+function stopAudio() {
+  if (source) { try { source.stop(); } catch(e){} }
+  isPlaying = false;
+  pauseOffset = 0;
+  currentLyric = ''; lyricAlpha = 0;
+  vinylSpeed = 0;
+  updatePlayBtn();
+  setStatus('', 'Standby');
+  document.getElementById('progress-wrap').classList.remove('visible');
+}
+
+function getCurrentTime() {
+  if (!audioCtx || !isPlaying) return pauseOffset;
+  return audioCtx.currentTime - startTime;
+}
+
+function updatePlayBtn() {
+  const icon = document.getElementById('play-icon');
+  const label = document.getElementById('play-label');
+  if (isPlaying) {
+    icon.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    label.textContent = 'PAUSE';
+  } else {
+    icon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+    label.textContent = 'PLAY';
+  }
+}
+
+function setStatus(cls, text) {
+  const el = document.getElementById('status');
+  el.className = cls;
+  el.querySelector('span').textContent = text;
+}
+
+// ════════════════════════════════════════════
+//  LYRICS PARSER
+// ════════════════════════════════════════════
+
+// LRC format: [mm:ss.xx] lyric text
+function parseLRC(text) {
+  const lines = [];
+  const re = /\[(\d{1,2}):(\d{2})[.:](\d{1,3})\](.*)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const min = parseInt(m[1]);
+    const sec = parseInt(m[2]);
+    const ms  = parseInt(m[3].padEnd(3,'0'));
+    const t   = min*60 + sec + ms/1000;
+    const txt = m[4].trim();
+    if (txt) lines.push({ time: t, text: txt });
+  }
+  lines.sort((a,b) => a.time - b.time);
+  return lines;
+}
+
+// SRT format: index, timestamp, text
+function parseSRT(text) {
+  const lines = [];
+  // Normalize line endings
+  const blocks = text.replace(/\r\n/g,'\n').replace(/\r/g,'\n').split(/\n\n+/);
+  for (const block of blocks) {
+    const rows = block.trim().split('\n');
+    if (rows.length < 3) continue;
+    // Row 0: index number, Row 1: timestamp, Row 2+: text
+    const tsRow = rows.find(r => r.includes('-->'));
+    if (!tsRow) continue;
+    const tsMatch = tsRow.match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{3})/);
+    if (!tsMatch) continue;
+    const t = parseInt(tsMatch[1])*3600 + parseInt(tsMatch[2])*60 + parseInt(tsMatch[3]) + parseInt(tsMatch[4])/1000;
+    const textRows = rows.slice(rows.indexOf(tsRow) + 1).filter(r => r.trim());
+    const txt = textRows.join(' ').replace(/<[^>]+>/g,'').trim();
+    if (txt) lines.push({ time: t, text: txt });
+  }
+  lines.sort((a,b) => a.time - b.time);
+  return lines;
+}
+
+function getActiveLyric(time) {
+  if (!lyricsLines.length) return '';
+  let active = '';
+  for (const line of lyricsLines) {
+    if (line.time <= time) active = line.text;
+    else break;
+  }
+  return active;
+}
+
+// ════════════════════════════════════════════
+//  COLOR HELPERS
+// ════════════════════════════════════════════
+function hexToRgb(hex) {
+  return {
+    r: parseInt(hex.slice(1,3),16),
+    g: parseInt(hex.slice(3,5),16),
+    b: parseInt(hex.slice(5,7),16)
+  };
+}
+function accentRgb(alpha=1) {
+  const {r,g,b} = hexToRgb(accentColor);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// ════════════════════════════════════════════
+//  PARTICLES
+// ════════════════════════════════════════════
+function spawnParticle(x, y, energy) {
+  if (particles.length > 80) return;
+  const angle = Math.random() * Math.PI * 2;
+  const speed = 1 + energy * 3;
+  particles.push({
+    x, y, vx:Math.cos(angle)*speed, vy:Math.sin(angle)*speed-1,
+    life:1.0, decay:0.012+Math.random()*0.02,
+    size:1.5+Math.random()*3, color:accentColor
+  });
+}
+function updateParticles() {
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.vy+=0.04; p.life-=p.decay; p.size*=0.995; });
+}
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life * 0.7;
+    const {r,g,b} = hexToRgb(p.color);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.shadowBlur = 6; ctx.shadowColor = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+}
+
+// ════════════════════════════════════════════
+//  DRAW HELPERS
+// ════════════════════════════════════════════
+function drawBackground() {
+  const W = canvas.width, H = canvas.height;
+  // Priority: bgImg > coverImg blur > solid dark
+  const srcImg = bgImg || coverImg;
+  if (srcImg) {
+    if (!bgOffscreen || bgOffscreen.width !== W || bgOffscreen.height !== H) {
+      bgOffscreen = document.createElement('canvas');
+      bgOffscreen.width = W; bgOffscreen.height = H;
+      const bctx = bgOffscreen.getContext('2d');
+      const scale = Math.max(W/srcImg.width, H/srcImg.height) * 1.08;
+      const sw = srcImg.width*scale, sh = srcImg.height*scale;
+      bctx.filter = 'blur(14px) brightness(0.55) saturate(1.1)';
+      bctx.drawImage(srcImg, (W-sw)/2, (H-sh)/2, sw, sh);
+      bctx.filter = 'none';
+    }
+    ctx.drawImage(bgOffscreen, 0, 0);
+    const vg = ctx.createRadialGradient(W/2,H/2,H*0.08,W/2,H/2,H*0.92);
+    vg.addColorStop(0,'rgba(0,0,0,0.15)'); vg.addColorStop(1,'rgba(0,0,0,0.55)');
+    ctx.fillStyle = vg; ctx.fillRect(0,0,W,H);
+  } else {
+    ctx.fillStyle = '#080808'; ctx.fillRect(0,0,W,H);
+    ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.013)'; ctx.lineWidth = 1;
+    for (let x=0; x<W; x+=60) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+    for (let y=0; y<H; y+=60) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+    ctx.restore();
+  }
+}
+
+// ════════════════════════════════════════════
+//  DVD DISC RENDERER
+// ════════════════════════════════════════════
+
+// Build the iridescent DVD surface texture (static part — cached)
+function buildDvdTexture(R) {
+  const size = Math.ceil(R * 2 + 6);
+  const oc = document.createElement('canvas');
+  oc.width = size; oc.height = size;
+  const c = oc.getContext('2d');
+  const cx = size/2, cy = size/2;
+
+  // Silver-white polycarbonate base
+  const base = c.createRadialGradient(cx-R*.3,cy-R*.3,R*.02, cx,cy,R);
+  base.addColorStop(0,  '#e8e4e0');
+  base.addColorStop(.4, '#c8c4c0');
+  base.addColorStop(.8, '#a8a4a0');
+  base.addColorStop(1,  '#888480');
+  c.beginPath(); c.arc(cx,cy,R,0,Math.PI*2);
+  c.fillStyle = base; c.fill();
+
+  // Rainbow iridescent conic gradient approximation using sector fills
+  const sectors = 72;
+  for (let i=0;i<sectors;i++) {
+    const a0 = (i/sectors)*Math.PI*2;
+    const a1 = ((i+1)/sectors)*Math.PI*2;
+    const hue = (i/sectors)*360;
+    // Each sector transitions through the spectrum
+    const grad = c.createLinearGradient(
+      cx+Math.cos(a0)*R*.4, cy+Math.sin(a0)*R*.4,
+      cx+Math.cos(a0)*R,    cy+Math.sin(a0)*R
+    );
+    grad.addColorStop(0, `hsla(${hue},0%,85%,0)`);
+    grad.addColorStop(.4, `hsla(${hue},80%,65%,0.28)`);
+    grad.addColorStop(1,  `hsla(${hue},100%,75%,0.18)`);
+    c.beginPath();
+    c.moveTo(cx,cy);
+    c.arc(cx,cy,R,a0,a1);
+    c.closePath();
+    c.fillStyle = grad; c.fill();
+  }
+
+  // Concentric data track rings (fine, subtle)
+  for (let ri=0;ri<28;ri++) {
+    const t = ri/28;
+    const tr = R*(0.28+t*0.70);
+    c.beginPath(); c.arc(cx,cy,tr,0,Math.PI*2);
+    c.strokeStyle = `rgba(180,180,220,${0.06+t*0.04})`;
+    c.lineWidth = 0.7; c.stroke();
+  }
+
+  // Outer edge chrome rim
+  c.beginPath(); c.arc(cx,cy,R-1,0,Math.PI*2);
+  c.strokeStyle='rgba(255,255,255,0.35)'; c.lineWidth=2; c.stroke();
+  c.beginPath(); c.arc(cx,cy,R-3,0,Math.PI*2);
+  c.strokeStyle='rgba(120,120,160,0.25)'; c.lineWidth=1.5; c.stroke();
+
+  return oc;
+}
+
+// Draw the DVD label (center circle with cover art or text)
+function drawDvdLabel(cx,cy,labelR,angle) {
+  ctx.save();
+  ctx.translate(cx,cy); ctx.rotate(angle);
+  if (coverImg) {
+    ctx.beginPath(); ctx.arc(0,0,labelR,0,Math.PI*2); ctx.clip();
+    ctx.shadowBlur=10; ctx.shadowColor='rgba(0,0,0,0.5)';
+    const s=Math.max(labelR*2/coverImg.width, labelR*2/coverImg.height);
+    ctx.drawImage(coverImg,-coverImg.width*s/2,-coverImg.height*s/2,coverImg.width*s,coverImg.height*s);
+  } else {
+    // Frosted hub area
+    const hub = ctx.createRadialGradient(0,0,0,0,0,labelR);
+    hub.addColorStop(0,'rgba(220,218,215,0.92)');
+    hub.addColorStop(.6,'rgba(180,178,175,0.75)');
+    hub.addColorStop(1,'rgba(140,138,135,0.5)');
+    ctx.beginPath(); ctx.arc(0,0,labelR,0,Math.PI*2);
+    ctx.fillStyle=hub; ctx.fill();
+    ctx.rotate(-angle);
+    ctx.fillStyle='rgba(60,60,80,0.8)';
+    ctx.font=`600 ${labelR*.24}px DM Sans,sans-serif`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText('WAVR',0,-labelR*.18);
+    ctx.font=`300 ${labelR*.13}px DM Sans,sans-serif`;
+    ctx.fillStyle='rgba(60,60,80,0.5)';
+    ctx.fillText('Digital Audio',0,labelR*.18);
+  }
+  ctx.restore();
+
+  // Label edge ring
+  ctx.save(); ctx.translate(cx,cy);
+  ctx.beginPath(); ctx.arc(0,0,labelR+1,0,Math.PI*2);
+  ctx.strokeStyle='rgba(180,180,220,0.5)'; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.restore();
+}
+
+// Center spindle hole + hub ring (DVD characteristic)
+function drawDvdSpindle(cx,cy) {
+  // Inner transparent hub ring (the clear plastic ring on real DVD)
+  ctx.save(); ctx.translate(cx,cy);
+  const hubR = 12;
+  ctx.beginPath(); ctx.arc(0,0,hubR,0,Math.PI*2);
+  const hubG = ctx.createRadialGradient(-3,-3,1, 0,0,hubR);
+  hubG.addColorStop(0,'rgba(240,240,255,0.9)');
+  hubG.addColorStop(.5,'rgba(180,180,220,0.6)');
+  hubG.addColorStop(1,'rgba(120,120,160,0.3)');
+  ctx.fillStyle=hubG; ctx.fill();
+  ctx.strokeStyle='rgba(160,160,210,0.5)'; ctx.lineWidth=1.2; ctx.stroke();
+  // Center hole
+  ctx.beginPath(); ctx.arc(0,0,3.5,0,Math.PI*2);
+  ctx.fillStyle='rgba(10,10,20,0.95)'; ctx.fill();
+  ctx.restore();
+}
+
+// Animated rainbow shimmer on top of disc (runs every frame)
+function drawDvdShimmer(cx,cy,R,angle) {
+  ctx.save(); ctx.translate(cx,cy);
+  // Rotating rainbow sweep — 3 partial arc bands
+  const bands = 5;
+  for (let i=0;i<bands;i++) {
+    const sweep = Math.PI*.55;
+    const startA = angle*1.7 + (i/bands)*Math.PI*2;
+    const hue = ((dvdHueShift + i*(360/bands)) % 360);
+    const r2 = R*.26, r1 = R*.28;
+    ctx.beginPath();
+    ctx.arc(0,0,R*.98, startA, startA+sweep);
+    ctx.arc(0,0,R*.55, startA+sweep, startA, true);
+    ctx.closePath();
+    const grad = ctx.createRadialGradient(0,0,R*.5, 0,0,R*.98);
+    grad.addColorStop(0,  `hsla(${hue},100%,70%,0)`);
+    grad.addColorStop(.5, `hsla(${hue},100%,70%,0.18)`);
+    grad.addColorStop(1,  `hsla(${(hue+60)%360},100%,80%,0.08)`);
+    ctx.fillStyle=grad; ctx.fill();
+  }
+  // Bright specular highlight (moves with angle)
+  const hilightA = angle*2.3;
+  const hx = Math.cos(hilightA)*R*.72, hy = Math.sin(hilightA)*R*.72;
+  const hilightG = ctx.createRadialGradient(hx,hy,0, hx,hy,R*.28);
+  hilightG.addColorStop(0,'rgba(255,255,255,0.55)');
+  hilightG.addColorStop(.4,'rgba(255,255,255,0.12)');
+  hilightG.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.beginPath(); ctx.arc(0,0,R,0,Math.PI*2);
+  ctx.fillStyle=hilightG; ctx.fill();
+  ctx.restore();
+}
+
+// Draw DVD case/tray context (subtle platform under disc)
+function drawDvdPlatform(cx,cy,R) {
+  ctx.save();
+  // Outer tray shadow
+  ctx.shadowBlur=50; ctx.shadowColor='rgba(0,0,0,0.8)';
+  const platR = R+10;
+  const trayG = ctx.createRadialGradient(cx,cy,R*.6, cx,cy,platR);
+  trayG.addColorStop(0,'#1a1a28'); trayG.addColorStop(.7,'#121218'); trayG.addColorStop(1,'#0a0a0f');
+  ctx.beginPath(); ctx.arc(cx,cy,platR,0,Math.PI*2); ctx.fillStyle=trayG; ctx.fill();
+  ctx.shadowBlur=0;
+  // Tray rim highlight
+  ctx.beginPath(); ctx.arc(cx,cy,platR-1,0,Math.PI*2);
+  ctx.strokeStyle='rgba(100,100,160,0.25)'; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,cy,platR,0,Math.PI*2);
+  ctx.strokeStyle='rgba(0,0,0,0.7)'; ctx.lineWidth=2; ctx.stroke();
+  ctx.restore();
+}
+
+// Master DVD draw call
+function drawDvd(cx,cy,R) {
+  // Spin
+  vinylSpeed += ((isPlaying?1:0)-vinylSpeed)*(isPlaying?.014:.028);
+  vinylAngle += (vinylRPM/60)*(Math.PI*2)*(1/60)*vinylSpeed;
+  dvdHueShift = (dvdHueShift + vinylSpeed*.6) % 360;
+
+  if (!dvdOffscreen || lastDvdRadius !== Math.round(R)) {
+    dvdOffscreen = buildDvdTexture(R);
+    lastDvdRadius = Math.round(R);
+  }
+
+  drawDvdPlatform(cx,cy,R);
+
+  // Beat pulse glow ring
+  if (smoothBass > 0.05) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx,cy,R*beatScale+4,0,Math.PI*2);
+    ctx.strokeStyle=accentRgb(.15+smoothBass*.4);
+    ctx.lineWidth=8+smoothBass*16;
+    ctx.shadowBlur=30+smoothBass*40; ctx.shadowColor=accentRgb(.5);
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Static DVD texture (rotated)
+  ctx.save();
+  ctx.translate(cx,cy); ctx.scale(beatScale,beatScale); ctx.rotate(vinylAngle);
+  ctx.drawImage(dvdOffscreen,-dvdOffscreen.width/2,-dvdOffscreen.height/2);
+  ctx.restore();
+
+  // Animated shimmer on top
+  drawDvdShimmer(cx,cy,R*beatScale,vinylAngle);
+
+  // Label center
+  drawDvdLabel(cx,cy,R*.36*beatScale,vinylAngle);
+  drawDvdSpindle(cx,cy);
+}
+
+// ════════════════════════════════════════════
+//  VINYL DISC RENDERER  (kept as alt mode)
+// ════════════════════════════════════════════
+function buildVinylTexture(R) {
+  const size = Math.ceil(R*2+4);
+  const oc = document.createElement('canvas');
+  oc.width=size; oc.height=size;
+  const c=oc.getContext('2d'); const cx=size/2,cy=size/2;
+  const bg=c.createRadialGradient(cx-R*.25,cy-R*.25,R*.04, cx,cy,R);
+  bg.addColorStop(0,'#2e2820'); bg.addColorStop(.5,'#181410'); bg.addColorStop(1,'#090704');
+  c.beginPath(); c.arc(cx,cy,R,0,Math.PI*2); c.fillStyle=bg; c.fill();
+  const gs=R*.355,ge=R*.97,gc=44;
+  for(let i=0;i<gc;i++){
+    const gr=gs+(ge-gs)*(i/gc);
+    c.beginPath(); c.arc(cx,cy,gr,0,Math.PI*2);
+    c.strokeStyle=i%2===0?'rgba(255,255,255,0.032)':'rgba(0,0,0,0.38)';
+    c.lineWidth=.85; c.stroke();
+  }
+  const sheen=c.createLinearGradient(cx-R,cy-R,cx+R*.4,cy+R*.4);
+  sheen.addColorStop(0,'rgba(255,255,255,0.06)'); sheen.addColorStop(.45,'rgba(255,255,255,0.012)'); sheen.addColorStop(1,'rgba(0,0,0,0)');
+  c.beginPath(); c.arc(cx,cy,R*.98,0,Math.PI*2); c.fillStyle=sheen; c.fill();
+  c.beginPath(); c.arc(cx,cy,R-1,0,Math.PI*2); c.strokeStyle='rgba(255,255,255,0.10)'; c.lineWidth=1.8; c.stroke();
+  c.beginPath(); c.arc(cx,cy,R-2.8,0,Math.PI*2); c.strokeStyle='rgba(0,0,0,0.55)'; c.lineWidth=1.2; c.stroke();
+  return oc;
+}
+
+function drawVinylLabel(cx,cy,labelR,angle) {
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(angle);
+  ctx.shadowBlur=14; ctx.shadowColor='rgba(0,0,0,0.7)';
+  if (coverImg) {
+    ctx.beginPath(); ctx.arc(0,0,labelR,0,Math.PI*2); ctx.clip();
+    const s=Math.max(labelR*2/coverImg.width,labelR*2/coverImg.height);
+    ctx.drawImage(coverImg,-coverImg.width*s/2,-coverImg.height*s/2,coverImg.width*s,coverImg.height*s);
+  } else {
+    const {r,g,b}=hexToRgb(accentColor);
+    const lg=ctx.createRadialGradient(0,0,0,0,0,labelR);
+    lg.addColorStop(0,`rgba(${r},${g},${b},0.95)`); lg.addColorStop(.6,`rgba(${r},${g},${b},0.45)`); lg.addColorStop(1,`rgba(${r},${g},${b},0.12)`);
+    ctx.beginPath(); ctx.arc(0,0,labelR,0,Math.PI*2); ctx.fillStyle=lg; ctx.fill();
+    ctx.rotate(-angle); ctx.fillStyle='rgba(255,255,255,0.65)';
+    ctx.font=`600 ${labelR*.24}px DM Sans,sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.shadowBlur=0;
+    ctx.fillText('WAVR',0,-labelR*.18);
+    ctx.font=`300 ${labelR*.14}px DM Sans,sans-serif`; ctx.fillStyle='rgba(255,255,255,0.32)';
+    ctx.fillText('33⅓ RPM',0,labelR*.18);
+  }
+  ctx.restore();
+  ctx.save(); ctx.translate(cx,cy);
+  ctx.beginPath(); ctx.arc(0,0,labelR+1.5,0,Math.PI*2);
+  ctx.strokeStyle='rgba(255,255,255,0.20)'; ctx.lineWidth=1.5; ctx.stroke();
+  ctx.restore();
+}
+
+function drawVinylSpindle(cx,cy) {
+  ctx.save(); ctx.translate(cx,cy);
+  const sg=ctx.createRadialGradient(-1.5,-1.5,0,0,0,6);
+  sg.addColorStop(0,'#c8c0b0'); sg.addColorStop(.5,'#555'); sg.addColorStop(1,'#111');
+  ctx.beginPath(); ctx.arc(0,0,6,0,Math.PI*2); ctx.fillStyle=sg; ctx.fill();
+  ctx.beginPath(); ctx.arc(0,0,2.8,0,Math.PI*2); ctx.fillStyle='#060504'; ctx.fill();
+  ctx.restore();
+}
+
+function drawVinylPlatform(cx,cy,R) {
+  ctx.save();
+  const platR=R+14;
+  const rimG=ctx.createRadialGradient(cx-platR*.35,cy-platR*.35,platR*.06,cx,cy,platR);
+  rimG.addColorStop(0,'#3c3830'); rimG.addColorStop(.65,'#201e18'); rimG.addColorStop(1,'#141210');
+  ctx.beginPath(); ctx.arc(cx,cy,platR,0,Math.PI*2); ctx.fillStyle=rimG; ctx.fill();
+  ctx.beginPath(); ctx.arc(cx,cy,platR,0,Math.PI*2); ctx.strokeStyle='rgba(0,0,0,0.7)'; ctx.lineWidth=2.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx,cy,platR-1.5,0,Math.PI*2); ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1.5; ctx.stroke();
+  const matR=platR-5;
+  const felt=ctx.createRadialGradient(cx,cy,0,cx,cy,matR);
+  felt.addColorStop(0,'#171c15'); felt.addColorStop(1,'#0e1210');
+  ctx.beginPath(); ctx.arc(cx,cy,matR,0,Math.PI*2); ctx.fillStyle=felt; ctx.fill();
+  ctx.restore();
+}
+
+function drawVinyl(cx,cy,R) {
+  vinylSpeed+=((isPlaying?1:0)-vinylSpeed)*(isPlaying?.014:.028);
+  vinylAngle+=(vinylRPM/60)*(Math.PI*2)*(1/60)*vinylSpeed;
+  if(!vinylOffscreen||lastVinylRadius!==Math.round(R)){
+    vinylOffscreen=buildVinylTexture(R); lastVinylRadius=Math.round(R);
+  }
+  ctx.save(); ctx.shadowBlur=55; ctx.shadowColor='rgba(0,0,0,0.75)';
+  ctx.beginPath(); ctx.arc(cx,cy+8,R+14,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0)'; ctx.fill(); ctx.restore();
+  drawVinylPlatform(cx,cy,R);
+  ctx.save(); ctx.translate(cx,cy); ctx.scale(beatScale,beatScale); ctx.rotate(vinylAngle);
+  ctx.shadowBlur=20+smoothBass*45; ctx.shadowColor=accentRgb(.3);
+  ctx.drawImage(vinylOffscreen,-vinylOffscreen.width/2,-vinylOffscreen.height/2);
+  ctx.restore();
+  drawVinylLabel(cx,cy,R*.36*beatScale,vinylAngle);
+  drawVinylSpindle(cx,cy);
+}
+
+// ── Master disc dispatcher
+function drawDisc(cx,cy,R) {
+  if (discMode==='dvd') drawDvd(cx,cy,R);
+  else drawVinyl(cx,cy,R);
+}
+function drawCoverArt(cx,cy,radius,scale) { drawDisc(cx,cy,radius); }
+
+function computeBass() {
+  let sum=0; for(let i=0;i<12;i++) sum+=dataArray[i];
+  bassEnergy=sum/(12*255);
+  smoothBass+=(bassEnergy-smoothBass)*.15;
+  beatTarget=1+smoothBass*.14;
+  beatScale+=(beatTarget-beatScale)*.10;
+}
+
+// ════════════════════════════════════════════
+//  FREQ BAND HELPERS
+// ════════════════════════════════════════════
+// Returns average amplitude for a frequency bin range (0-255)
+function bandAvg(lo, hi) {
+  let s=0, c=0;
+  for(let i=lo;i<=hi&&i<bufferLength;i++){s+=dataArray[i];c++;}
+  return c?s/c/255:0;
+}
+// Smooth per-bin array for treble/high visualizers
+function updateSmoothedBands() {
+  for(let i=0;i<Math.min(bufferLength,smoothedBands.length);i++){
+    smoothedBands[i]+=(dataArray[i]/255-smoothedBands[i])*.18;
+  }
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — CIRCULAR (all-around bars)
+// ════════════════════════════════════════════
+function drawCircular(cx,cy) {
+  analyser.getByteFrequencyData(dataArray);
+  computeBass();
+  const R=Math.min(canvas.width,canvas.height)*.195;
+  const bars=180, step=Math.floor(bufferLength/bars);
+  if(smoothBass>.45) spawnParticle(cx+(Math.random()-.5)*40,cy+(Math.random()-.5)*40,smoothBass);
+  // glow ring
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx,cy,(R+6)*beatScale,0,Math.PI*2);
+  ctx.strokeStyle=accentRgb(.04+smoothBass*.07); ctx.lineWidth=R*.22; ctx.stroke();
+  ctx.restore();
+  // full 360 bars
+  for(let i=0;i<bars;i++){
+    const val=dataArray[i*step]/255;
+    const angle=(i/bars)*Math.PI*2-Math.PI/2;
+    const len=R*(.04+val*.88), Rb=R*beatScale;
+    const x1=cx+Math.cos(angle)*Rb, y1=cy+Math.sin(angle)*Rb;
+    const x2=cx+Math.cos(angle)*(Rb+len), y2=cy+Math.sin(angle)*(Rb+len);
+    const {r,g,b}=hexToRgb(accentColor);
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+    ctx.strokeStyle=`rgba(${r},${g},${b},${.35+val*.65})`;
+    ctx.lineWidth=2.0; ctx.lineCap='round';
+    if(val>.62){ctx.shadowBlur=9;ctx.shadowColor=accentRgb(.7);}
+    ctx.stroke(); ctx.restore();
+  }
+  drawDisc(cx,cy,R);
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — BARS
+// ════════════════════════════════════════════
+function drawBars() {
+  analyser.getByteFrequencyData(dataArray); computeBass();
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H*.48;
+  drawDisc(cx,cy,Math.min(W,H)*.195);
+  if(smoothBass>.45) spawnParticle(cx+(Math.random()-.5)*60,H*.78,smoothBass);
+  const count=96, bw=(W*.8)/count, sx=W*.1, by=H*.84;
+  const {r,g,b}=hexToRgb(accentColor);
+  for(let i=0;i<count;i++){
+    const val=dataArray[Math.floor(i*bufferLength/count)]/255, bh=val*H*.3;
+    const grad=ctx.createLinearGradient(0,by-bh,0,by);
+    grad.addColorStop(0,`rgba(${r},${g},${b},.9)`);
+    grad.addColorStop(1,`rgba(${r},${g},${b},.06)`);
+    ctx.save();
+    if(val>.5){ctx.shadowBlur=9;ctx.shadowColor=accentRgb(.5);}
+    ctx.fillStyle=grad;
+    const x=sx+i*bw, rr=bw*.3;
+    ctx.beginPath();
+    ctx.moveTo(x+rr,by-bh); ctx.lineTo(x+bw-rr-1,by-bh);
+    ctx.quadraticCurveTo(x+bw-1,by-bh,x+bw-1,by-bh+rr);
+    ctx.lineTo(x+bw-1,by); ctx.lineTo(x,by); ctx.lineTo(x,by-bh+rr);
+    ctx.quadraticCurveTo(x,by-bh,x+rr,by-bh); ctx.fill();
+    ctx.restore();
+  }
+  ctx.save(); ctx.strokeStyle=accentRgb(.10); ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(W*.1,by); ctx.lineTo(W*.9,by); ctx.stroke(); ctx.restore();
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — WAVE
+// ════════════════════════════════════════════
+function drawWave() {
+  analyser.getByteFrequencyData(dataArray); computeBass();
+  analyser.getByteTimeDomainData(dataArray);
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  drawDisc(cx,cy-H*.07,Math.min(W,H)*.17);
+  if(smoothBass>.5) spawnParticle(cx+(Math.random()-.5)*100,cy+H*.28,smoothBass);
+  const waveY=cy+H*.27, {r,g,b}=hexToRgb(accentColor);
+  [0,1,2].forEach(layer=>{
+    const alpha=layer===0?.88:layer===1?.3:.1;
+    ctx.save(); ctx.beginPath(); let x=0;
+    for(let i=0;i<bufferLength;i++){
+      const v=(dataArray[i]/128)-1, y=waveY+v*H*(.11-layer*.022);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y); x+=W/bufferLength;
+    }
+    ctx.strokeStyle=`rgba(${r},${g},${b},${alpha})`;
+    ctx.lineWidth=layer===0?2.2:1;
+    if(layer===0){ctx.shadowBlur=12;ctx.shadowColor=accentRgb(.4);}
+    ctx.stroke(); ctx.restore();
+  });
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — MIRROR
+// ════════════════════════════════════════════
+function drawMirror() {
+  analyser.getByteFrequencyData(dataArray); computeBass();
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  drawDisc(cx,cy,Math.min(W,H)*.195);
+  if(smoothBass>.45) spawnParticle(cx+(Math.random()-.5)*40,cy+(Math.random()-.5)*40,smoothBass);
+  const hb=80, bw=(W*.88)/(hb*2);
+  const {r,g,b}=hexToRgb(accentColor);
+  for(let i=0;i<hb;i++){
+    const val=dataArray[Math.floor(i*bufferLength/hb)]/255, bh=val*H*.30, al=.5+val*.5;
+    [cx+i*bw+2, cx-(i+1)*bw+2].forEach(x=>{
+      const g1=ctx.createLinearGradient(0,cy-bh,0,cy);
+      g1.addColorStop(0,`rgba(${r},${g},${b},${al})`); g1.addColorStop(1,`rgba(${r},${g},${b},.04)`);
+      ctx.save(); if(val>.55){ctx.shadowBlur=8;ctx.shadowColor=accentRgb(.5);} ctx.fillStyle=g1; ctx.fillRect(x,cy-bh,bw-1,bh); ctx.restore();
+      const g2=ctx.createLinearGradient(0,cy,0,cy+bh);
+      g2.addColorStop(0,`rgba(${r},${g},${b},${al*.45})`); g2.addColorStop(1,`rgba(${r},${g},${b},.01)`);
+      ctx.save(); ctx.fillStyle=g2; ctx.fillRect(x,cy,bw-1,bh); ctx.restore();
+    });
+  }
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — BASS  (low 0–8 bins)
+//  Pulsing concentric shockwave rings + fire particles
+// ════════════════════════════════════════════
+function spawnFireParticle(cx,cy,energy) {
+  if(fireParticles.length>120) return;
+  const angle=Math.random()*Math.PI*2;
+  const speed=0.8+energy*4;
+  fireParticles.push({
+    x:cx+Math.cos(angle)*10, y:cy+Math.sin(angle)*10,
+    vx:Math.cos(angle)*speed, vy:Math.sin(angle)*speed,
+    life:1, decay:.018+Math.random()*.025,
+    size:2+Math.random()*5, hue:Math.random()<.6?30:Math.random()<.5?15:50
+  });
+}
+
+function drawBassViz() {
+  analyser.getByteFrequencyData(dataArray); computeBass(); updateSmoothedBands();
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  const R=Math.min(W,H)*.195;
+
+  // record bass history for ring animation
+  const bassNow=bandAvg(0,8);
+  bassRingHistory.push(bassNow); bassRingHistory.shift();
+
+  // Bass shockwave rings — expand outward from disc edge
+  const ringCount=12;
+  for(let ri=0;ri<ringCount;ri++){
+    const age=ri/ringCount;
+    const histIdx=Math.floor(age*(bassRingHistory.length-1));
+    const amp=bassRingHistory[histIdx];
+    const ringR=R*beatScale*(1+age*1.4);
+    if(ringR>Math.max(W,H)) continue;
+    const alpha=amp*(1-age)*.7;
+    if(alpha<.01) continue;
+    const {r,g,b}=hexToRgb(accentColor);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx,cy,ringR,0,Math.PI*2);
+    ctx.strokeStyle=`rgba(${r},${g},${b},${alpha})`;
+    ctx.lineWidth=2+amp*6;
+    ctx.shadowBlur=amp*30; ctx.shadowColor=accentRgb(amp);
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Low-freq bars radiating outward from disc (bottom half, full circle)
+  const bassSlices=48;
+  for(let i=0;i<bassSlices;i++){
+    const idx=Math.floor(i*(bufferLength*.12)/bassSlices);
+    const val=dataArray[idx]/255;
+    const angle=(i/bassSlices)*Math.PI*2-Math.PI/2;
+    const barLen=R*(.05+val*1.1)*beatScale;
+    const x1=cx+Math.cos(angle)*R*beatScale;
+    const y1=cy+Math.sin(angle)*R*beatScale;
+    const x2=cx+Math.cos(angle)*(R*beatScale+barLen);
+    const y2=cy+Math.sin(angle)*(R*beatScale+barLen);
+    const {r,g,b}=hexToRgb(accentColor);
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+    ctx.strokeStyle=`rgba(${r},${g},${b},${.5+val*.5})`;
+    ctx.lineWidth=3+val*3; ctx.lineCap='round';
+    ctx.shadowBlur=val*20; ctx.shadowColor=accentRgb(val);
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Fire particles on strong bass hits
+  if(bassNow>.38) spawnFireParticle(cx,cy,bassNow);
+  // Update & draw fire
+  fireParticles=fireParticles.filter(p=>p.life>0);
+  fireParticles.forEach(p=>{
+    p.x+=p.vx; p.y+=p.vy; p.vy-=.05; p.life-=p.decay; p.size*=.97;
+    const alpha=p.life*.85;
+    ctx.save(); ctx.globalAlpha=alpha;
+    ctx.shadowBlur=12; ctx.shadowColor=`hsl(${p.hue},100%,60%)`;
+    ctx.fillStyle=`hsl(${p.hue+p.life*20},100%,${55+p.life*20}%)`;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  });
+
+  drawDisc(cx,cy,R);
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — TREBLE  (mid 40–120 bins)
+//  Spinning petals / lotus flower shape
+// ════════════════════════════════════════════
+function drawTrebleViz() {
+  analyser.getByteFrequencyData(dataArray); computeBass(); updateSmoothedBands();
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  const R=Math.min(W,H)*.195;
+  const {r,g,b}=hexToRgb(accentColor);
+  const time=performance.now()*.001;
+
+  // Background shimmer rings
+  for(let ri=0;ri<5;ri++){
+    const t=ri/5;
+    const shimR=R*(1.1+t*.9);
+    const midEnergy=bandAvg(40,120);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx,cy,shimR*beatScale,0,Math.PI*2);
+    ctx.strokeStyle=`rgba(${r},${g},${b},${midEnergy*(.08-.012*ri)})`;
+    ctx.lineWidth=1+midEnergy*3;
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Petal bursts — 12 petals per layer, 2 layers
+  const petalCount=14;
+  for(let layer=0;layer<2;layer++){
+    const binOffset=layer===0?40:80;
+    const layerR=R*(layer===0?1.05:1.35)*beatScale;
+    const rot=time*(layer===0?.3:-.2);
+    for(let i=0;i<petalCount;i++){
+      const binIdx=binOffset+Math.floor(i*(40/petalCount));
+      const val=smoothedBands[Math.min(binIdx,smoothedBands.length-1)];
+      if(val<.05) continue;
+      const angle=(i/petalCount)*Math.PI*2+rot;
+      const petalLen=layerR*(.1+val*.9);
+      const petalW=petalLen*.32;
+      // Bezier petal shape
+      const bx=cx+Math.cos(angle)*layerR;
+      const by=cy+Math.sin(angle)*layerR;
+      const ex=cx+Math.cos(angle)*(layerR+petalLen);
+      const ey=cy+Math.sin(angle)*(layerR+petalLen);
+      const perpX=-Math.sin(angle)*petalW;
+      const perpY=Math.cos(angle)*petalW;
+      ctx.save();
+      ctx.shadowBlur=val*18; ctx.shadowColor=accentRgb(val*.8);
+      ctx.beginPath();
+      ctx.moveTo(bx,by);
+      ctx.bezierCurveTo(bx+perpX,by+perpY, ex+perpX*.5,ey+perpY*.5, ex,ey);
+      ctx.bezierCurveTo(ex-perpX*.5,ey-perpY*.5, bx-perpX,by-perpY, bx,by);
+      const alpha=.35+val*.65;
+      ctx.fillStyle=`rgba(${r},${g},${b},${alpha*(layer===0?1:.55)})`;
+      ctx.fill(); ctx.restore();
+    }
+  }
+
+  // Inner rotating asterisk (mid freqs)
+  const spokeCount=8;
+  for(let i=0;i<spokeCount;i++){
+    const bIdx=50+i*8;
+    const val=smoothedBands[Math.min(bIdx,smoothedBands.length-1)];
+    const angle=(i/spokeCount)*Math.PI*2+time*.5;
+    const x1=cx+Math.cos(angle)*R*.38*beatScale;
+    const y1=cy+Math.sin(angle)*R*.38*beatScale;
+    const x2=cx+Math.cos(angle)*(R*.38+val*R*.5)*beatScale;
+    const y2=cy+Math.sin(angle)*(R*.38+val*R*.5)*beatScale;
+    ctx.save();
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+    ctx.strokeStyle=`rgba(${r},${g},${b},${.5+val*.5})`;
+    ctx.lineWidth=1.5+val*2; ctx.lineCap='round';
+    ctx.shadowBlur=val*14; ctx.shadowColor=accentRgb(val);
+    ctx.stroke(); ctx.restore();
+  }
+
+  drawDisc(cx,cy,R);
+}
+
+// ════════════════════════════════════════════
+//  VISUALIZER — HIGH  (high 100–200 bins)
+//  Starfield + particle rain + frequency heatmap arc
+// ════════════════════════════════════════════
+function drawHighViz() {
+  analyser.getByteFrequencyData(dataArray); computeBass(); updateSmoothedBands();
+  const W=canvas.width, H=canvas.height, cx=W/2, cy=H/2;
+  const R=Math.min(W,H)*.195;
+  const {r,g,b}=hexToRgb(accentColor);
+  const time=performance.now()*.001;
+  const highEnergy=bandAvg(100,200);
+
+  // Heatmap arcs — stacked concentric arcs colored by high-freq intensity
+  const arcCount=32;
+  for(let i=0;i<arcCount;i++){
+    const binIdx=100+Math.floor(i*(100/arcCount));
+    const val=smoothedBands[Math.min(binIdx,smoothedBands.length-1)];
+    if(val<.04) continue;
+    const arcR=(R+R*.12+i*(R*.055))*beatScale;
+    const sweep=val*Math.PI*1.85;
+    const startAngle=-Math.PI/2-sweep/2;
+    // Shift hue slightly per band for spectrum rainbow effect
+    const hueShift=i*3.5;
+    ctx.save();
+    ctx.shadowBlur=val*16; ctx.shadowColor=`rgba(${r},${g},${b},${val*.6})`;
+    ctx.beginPath(); ctx.arc(cx,cy,arcR,startAngle,startAngle+sweep);
+    const alpha=.2+val*.75;
+    // secondary color blend per layer
+    const mix=i/arcCount;
+    const cr=Math.round(r*(1-mix)+126*mix);
+    const cg=Math.round(g*(1-mix)+184*mix);
+    const cb=Math.round(b*(1-mix)+200*mix);
+    ctx.strokeStyle=`rgba(${cr},${cg},${cb},${alpha})`;
+    ctx.lineWidth=1.5+val*3.5; ctx.stroke(); ctx.restore();
+  }
+
+  // Particle rain — sparkles falling downward from top, more with high energy
+  if(highEnergy>.15) {
+    const count=Math.floor(highEnergy*6);
+    for(let i=0;i<count;i++) {
+      spawnParticle(
+        cx+(Math.random()-.5)*W*.7,
+        cy-R*1.2-Math.random()*R*.5,
+        highEnergy*.6
+      );
+    }
+  }
+
+  // Rotating double-helix lines (DNA-style)
+  const helixPoints=80;
+  for(let strand=0;strand<2;strand++){
+    ctx.save(); ctx.beginPath();
+    for(let i=0;i<helixPoints;i++){
+      const t=i/helixPoints;
+      const binI=100+Math.floor(t*100);
+      const val=smoothedBands[Math.min(binI,smoothedBands.length-1)];
+      const radius=(R*1.1+val*R*.55)*beatScale;
+      const angle=t*Math.PI*4+time*.8+(strand*Math.PI);
+      const x=cx+Math.cos(angle)*radius;
+      const y=cy+Math.sin(angle)*radius;
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle=`rgba(${r},${g},${b},${strand===0?.6:.3})`;
+    ctx.lineWidth=strand===0?1.8:1.2; ctx.shadowBlur=8; ctx.shadowColor=accentRgb(.4);
+    ctx.stroke(); ctx.restore();
+  }
+
+  drawDisc(cx,cy,R);
+}
+
+// ════════════════════════════════════════════
+//  LYRICS RENDERER
+// ════════════════════════════════════════════
+function drawLyrics(currentTime) {
+  if (!lyricsLines.length) return;
+  const W=canvas.width, H=canvas.height;
+  const newLyric = getActiveLyric(currentTime);
+
+  // Fade transition
+  if (newLyric !== currentLyric) { prevLyric=currentLyric; currentLyric=newLyric; lyricAlpha=0; }
+  lyricAlpha = Math.min(lyricAlpha + 0.04, 1);
+
+  if (!currentLyric && !prevLyric) return;
+
+  // Position
+  let lx=W/2, ly;
+  if (lyricPosition === 'bottom-center') ly = H * 0.87;
+  else if (lyricPosition === 'top-center') ly = H * 0.14;
+  else ly = H * 0.54;
+
+  // Font size responsive
+  const fs = Math.min(W*0.032, 30);
+
+  // Draw prev lyric fading out
+  if (prevLyric && lyricAlpha < 1) {
+    ctx.save();
+    ctx.globalAlpha = (1 - lyricAlpha) * 0.4;
+    ctx.font = `300 italic ${fs*0.85}px DM Sans, sans-serif`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.shadowBlur = 0;
+    ctx.fillText(prevLyric, lx, ly - fs*1.3);
+    ctx.restore();
+  }
+
+  // Draw current lyric
+  if (!currentLyric) return;
+  ctx.save();
+  ctx.globalAlpha = lyricAlpha;
+  ctx.textAlign = 'center';
+
+  // Glow backdrop
+  const textW = currentLyric.length * fs * 0.52;
+  const bh = fs * 2.2, bw = Math.min(textW + 60, W*0.85);
+  const bx = lx - bw/2, by_top = ly - fs*1.1;
+  const grad = ctx.createLinearGradient(bx, by_top, bx+bw, by_top);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.15, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(0.85, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  roundRect(ctx, bx, by_top, bw, bh, 10);
+
+  // Text glow
+  ctx.font = `400 ${fs}px DM Sans, sans-serif`;
+  ctx.shadowBlur = 20 + smoothBass*20;
+  ctx.shadowColor = accentRgb(0.5);
+  ctx.fillStyle = '#ffffff';
+  // Clip long text
+  if (textW > W*0.82) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(W*0.09, 0, W*0.82, H); ctx.clip();
+  }
+  ctx.fillText(currentLyric, lx, ly);
+  if (textW > W*0.82) ctx.restore();
+
+  // Accent underline
+  const {r,g,b} = hexToRgb(accentColor);
+  const lineW = Math.min(textW * 0.6, W*0.3);
+  const lineGrad = ctx.createLinearGradient(lx-lineW/2, 0, lx+lineW/2, 0);
+  lineGrad.addColorStop(0,'rgba(0,0,0,0)');
+  lineGrad.addColorStop(0.5,`rgba(${r},${g},${b},${0.6*lyricAlpha})`);
+  lineGrad.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.shadowBlur=0; ctx.strokeStyle=lineGrad; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(lx-lineW/2, ly+8); ctx.lineTo(lx+lineW/2, ly+8); ctx.stroke();
+
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x,y,x+r,y); ctx.closePath();
+  ctx.fill();
+}
+
+// ════════════════════════════════════════════
+//  TEXT OVERLAY
+// ════════════════════════════════════════════
+function drawText() {
+  const W=canvas.width, H=canvas.height;
+  ctx.save();
+  if (vizStyle==='bars') {
+    ctx.font=`300 ${Math.min(W*0.04,40)}px Italiana, serif`;
+    ctx.fillStyle='rgba(255,255,255,0.92)'; ctx.textAlign='center';
+    ctx.shadowBlur=20; ctx.shadowColor='rgba(0,0,0,0.8)';
+    ctx.fillText(title, W/2, H*0.13);
+    ctx.shadowBlur=0; ctx.font=`300 ${Math.min(W*0.022,18)}px DM Sans, sans-serif`;
+    ctx.fillStyle='rgba(255,255,255,0.45)';
+    ctx.fillText(artist.toUpperCase(), W/2, H*0.13+28);
+  } else {
+    const px=W*0.05, py=H-80;
+    ctx.font=`300 ${Math.min(W*0.038,36)}px Italiana, serif`;
+    ctx.fillStyle='rgba(255,255,255,0.9)'; ctx.textAlign='left';
+    ctx.shadowBlur=20; ctx.shadowColor='rgba(0,0,0,0.8)';
+    ctx.fillText(title, px, py); ctx.shadowBlur=0;
+    ctx.font=`300 ${Math.min(W*0.018,15)}px DM Sans, sans-serif`;
+    ctx.fillStyle=accentRgb(0.7);
+    ctx.fillText(artist.toUpperCase(), px, py+24);
+  }
+  ctx.restore();
+}
+
+// ════════════════════════════════════════════
+//  REC INDICATOR (drawn on canvas during export)
+// ════════════════════════════════════════════
+function drawRecIndicator() {
+  if (!isRecording) return;
+  const t = Date.now();
+  const blink = Math.sin(t/400) > 0;
+  ctx.save();
+  ctx.fillStyle = blink ? 'rgba(224,90,90,0.9)' : 'rgba(224,90,90,0.3)';
+  ctx.beginPath(); ctx.arc(24, 24, 7, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.font = '500 11px DM Sans, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('REC', 36, 28);
+  ctx.restore();
+}
+
+// ════════════════════════════════════════════
+//  MAIN RENDER LOOP
+// ════════════════════════════════════════════
+function render() {
+  const W=canvas.width, H=canvas.height;
+  drawBackground();
+  updateParticles(); drawParticles();
+
+  const now = getCurrentTime();
+
+  if (isPlaying && analyser) {
+    if      (vizStyle==='circular') drawCircular(W/2, H/2);
+    else if (vizStyle==='bars')     drawBars();
+    else if (vizStyle==='wave')     drawWave();
+    else if (vizStyle==='mirror')   drawMirror();
+    else if (vizStyle==='bass')     drawBassViz();
+    else if (vizStyle==='treble')   drawTrebleViz();
+    else if (vizStyle==='high')     drawHighViz();
+  } else {
+    drawDisc(W/2, H/2, Math.min(W,H)*.195);
+  }
+
+  drawText();
+  if (lyricsLines.length && (isPlaying || isRecording)) drawLyrics(now);
+  drawRecIndicator();
+
+  // Progress
+  if ((isPlaying || isRecording) && audioBuffer && audioCtx) {
+    const dur = audioBuffer.duration;
+    const pct = Math.min(now/dur,1)*100;
+    document.getElementById('progress-bar-fill').style.width = pct+'%';
+    document.getElementById('time-display').textContent = formatTime(now)+' / '+formatTime(dur);
+    // Export progress
+    if (isRecording) {
+      document.getElementById('export-prog-fill').style.width = pct+'%';
+      document.getElementById('export-status-text').textContent =
+        `Recording... ${formatTime(now)} / ${formatTime(dur)}`;
+    }
+  }
+
+  animId = requestAnimationFrame(render);
+}
+
+function formatTime(s) {
+  s = Math.max(0,s);
+  return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+}
+
+render();
+
+// ════════════════════════════════════════════
+//  MEDIA RECORDER — EXPORT
+// ════════════════════════════════════════════
+async function startExport() {
+  if (!audioBuffer) { showToast('Upload audio dulu!','error'); return; }
+  if (isRecording) { cancelExport(); return; }
+
+  // Stop any current playback
+  if (isPlaying) { try{source.stop();}catch(e){} isPlaying=false; }
+  pauseOffset = 0;
+
+  exportCancelled = false;
+  recordedChunks = [];
+
+  // Get canvas stream
+  const fps = parseInt(document.getElementById('export-fps').value);
+  const canvasStream = canvas.captureStream(fps);
+
+  // Get audio stream from AudioContext destination
+  // We create a MediaStreamDestination to capture audio
+  const audioDestNode = audioCtx.createMediaStreamDestination();
+  analyser.connect(audioDestNode);
+  const audioStream = audioDestNode.stream;
+
+  // Combine tracks
+  const combinedStream = new MediaStream([
+    ...canvasStream.getVideoTracks(),
+    ...audioStream.getAudioTracks()
+  ]);
+
+  // Choose best codec
+  const mimeTypes = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  let mimeType = '';
+  for (const mt of mimeTypes) {
+    if (MediaRecorder.isTypeSupported(mt)) { mimeType=mt; break; }
+  }
+
+  const bitrate = parseInt(document.getElementById('export-quality').value);
+  const options = { mimeType: mimeType || undefined, videoBitsPerSecond: bitrate };
+
+  try {
+    mediaRecorder = new MediaRecorder(combinedStream, options);
+  } catch(e) {
+    mediaRecorder = new MediaRecorder(combinedStream);
+  }
+
+  mediaRecorder.ondataavailable = e => {
+    if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+  };
+
+  mediaRecorder.onstop = () => {
+    if (!exportCancelled) finalizeExport();
+    document.getElementById('export-overlay').classList.remove('visible');
+    isRecording = false;
+    document.getElementById('btn-export').classList.remove('recording');
+    document.getElementById('export-label').textContent = 'EXPORT VIDEO (.webm)';
+    setStatus('', 'Standby');
+    // Disconnect audio dest node
+    try { analyser.disconnect(audioDestNode); } catch(e){}
+    stopAudio();
+  };
+
+  // Show overlay
+  document.getElementById('export-overlay').classList.add('visible');
+  document.getElementById('export-prog-fill').style.width = '0%';
+  document.getElementById('export-status-text').textContent = 'Starting...';
+
+  // Start recording & playback
+  mediaRecorder.start(500); // collect data every 500ms
+  isRecording = true;
+  isPlaying = true;
+  playFrom(0);
+  startTime = audioCtx.currentTime;
+  document.getElementById('progress-wrap').classList.add('visible');
+
+  setStatus('recording', 'REC');
+  document.getElementById('btn-export').classList.add('recording');
+  document.getElementById('export-label').textContent = 'STOP EXPORT';
+
+  // Auto-stop when audio ends
+  source.onended = () => {
+    if (isRecording && !exportCancelled) {
+      setTimeout(() => { if (mediaRecorder.state !== 'inactive') mediaRecorder.stop(); }, 800);
+    }
+  };
+}
+
+function cancelExport() {
+  exportCancelled = true;
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+  recordedChunks = [];
+  document.getElementById('export-overlay').classList.remove('visible');
+  showToast('Export dibatalkan', 'error');
+  isRecording = false;
+  stopAudio();
+}
+
+function finalizeExport() {
+  if (!recordedChunks.length) { showToast('Tidak ada data yang direkam','error'); return; }
+  const blob = new Blob(recordedChunks, { type: recordedChunks[0].type || 'video/webm' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeName = (title||'wavr').replace(/[^a-z0-9]/gi,'_').toLowerCase();
+  a.href = url; a.download = `${safeName}_wavr.webm`;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const sizeMB = (blob.size/1024/1024).toFixed(1);
+  showToast(`✓ Disimpan: ${safeName}_wavr.webm (${sizeMB} MB)`, 'success');
+  recordedChunks = [];
+}
+
+// ════════════════════════════════════════════
+//  TOAST
+// ════════════════════════════════════════════
+let toastTimer;
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = 'show '+(type||'');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.className = '', 3500);
+}
+
+// ════════════════════════════════════════════
+//  EVENTS
+// ════════════════════════════════════════════
+
+// Audio upload
+document.getElementById('audio-input').addEventListener('change', async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const shortName = file.name.replace(/\.[^.]+$/,'');
+  document.getElementById('audio-name').textContent = shortName;
+  document.getElementById('audio-zone').classList.add('loaded');
+  const ab = await file.arrayBuffer();
+  await setupAudio(ab);
+  if (document.getElementById('input-title').value==='Untitled Track') {
+    const g = shortName.replace(/[-_]/g,' ');
+    document.getElementById('input-title').value = g; title = g;
+  }
+  document.getElementById('btn-export').disabled = false;
+  showToast('Audio dimuat: '+shortName);
+});
+
+// Cover upload
+document.getElementById('cover-input').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  document.getElementById('cover-name').textContent = file.name;
+  document.getElementById('cover-zone').classList.add('loaded');
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { coverImg=img; dvdOffscreen=null; vinylOffscreen=null; };
+  img.src = url;
+  const prev = document.getElementById('cover-preview');
+  prev.style.backgroundImage=`url(${url})`; prev.style.display='block';
+  showToast('Cover dimuat');
+});
+
+// Background upload
+document.getElementById('bg-input').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  document.getElementById('bg-name').textContent = file.name;
+  document.getElementById('bg-zone').classList.add('loaded');
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { bgImg=img; bgOffscreen=null; };
+  img.src = url;
+  showToast('Background dimuat');
+});
+
+// Disc mode toggle
+document.querySelectorAll('[data-disc]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-disc]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    discMode = btn.dataset.disc;
+    // Reset textures so they rebuild for new mode
+    dvdOffscreen = null; vinylOffscreen = null;
+    showToast(discMode === 'dvd' ? '📀 Mode DVD aktif' : '💿 Mode Vinyl aktif');
+  });
+});
+
+// ════════════════════════════════════════════
+//  AUTO-GENERATE LYRICS via Claude API
+// ════════════════════════════════════════════
+let isGeneratingLyrics = false;
+
+async function generateLyrics() {
+  if (isGeneratingLyrics) return;
+  const t = document.getElementById('input-title').value.trim();
+  const a = document.getElementById('input-artist').value.trim();
+  if (!t || t === 'Untitled Track') {
+    showToast('Isi Judul Lagu dulu!', 'error'); return;
+  }
+
+  isGeneratingLyrics = true;
+  const btn = document.getElementById('btn-gen-lyrics');
+  const icon = document.getElementById('gen-icon');
+  const label = document.getElementById('gen-label');
+  const status = document.getElementById('gen-status');
+
+  btn.disabled = true;
+  icon.innerHTML = '<circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>';
+  label.textContent = 'GENERATING...';
+  status.style.display = 'block';
+  status.textContent = 'Menghubungi Claude AI...';
+
+  // Animate spin on icon
+  icon.style.animation = 'spin 1s linear infinite';
+  if (!document.getElementById('spin-style')) {
+    const s = document.createElement('style');
+    s.id = 'spin-style';
+    s.textContent = '@keyframes spin{to{transform:rotate(360deg)}}';
+    document.head.appendChild(s);
+  }
+
+  const artistLine = a && a !== 'Unknown Artist' ? ` oleh "${a}"` : '';
+  const prompt = `Buatkan lirik lagu berjudul "${t}"${artistLine} dalam format LRC yang lengkap dan realistis.
+
+PENTING — ATURAN FORMAT:
+1. Gunakan format LRC standar: [mm:ss.xx] teks lirik
+2. Mulai dari waktu [00:05.00] 
+3. Setiap baris lirik berjarak 3–5 detik
+4. Total durasi sekitar 3–4 menit (hingga ~[03:45.00])
+5. Sertakan baris kosong (instrumen) dengan format [mm:ss.xx]♪
+6. JANGAN tambahkan teks penjelasan, header, atau komentar apapun
+7. Output HANYA teks LRC, mulai langsung dari baris pertama [xx:xx.xx]
+
+Contoh format yang benar:
+[00:05.00]Teks lirik baris pertama
+[00:09.50]Teks lirik baris kedua
+[00:14.00]♪
+[00:18.00]Baris berikutnya
+
+Sekarang buatkan lirik untuk lagu "${t}"${artistLine}:`;
+
+  try {
+    status.textContent = 'Membuat lirik...';
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1500,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+
+    if (!resp.ok) throw new Error('API error ' + resp.status);
+    const data = await resp.json();
+    const raw = data.content?.find(b => b.type === 'text')?.text || '';
+
+    // Extract only valid LRC lines
+    const lrcLines = raw.split('\n')
+      .filter(l => /^\[\d{1,2}:\d{2}[.:]\d{1,3}\]/.test(l.trim()))
+      .join('\n');
+
+    if (!lrcLines.length) throw new Error('Format LRC tidak ditemukan');
+
+    lyricsLines = parseLRC(lrcLines);
+    lyricsFormat = 'AI';
+
+    if (!lyricsLines.length) throw new Error('Gagal parse LRC');
+
+    // Show success state
+    const count = lyricsLines.length;
+    document.getElementById('lyrics-name').textContent = `${t} (AI generated)`;
+    document.getElementById('lyrics-zone').classList.add('loaded');
+    const info = document.getElementById('lyrics-info');
+    info.style.display = 'flex'; info.style.alignItems = 'center';
+    document.getElementById('lyr-count').textContent = count + ' baris';
+    document.getElementById('lyr-format').textContent = 'AI';
+    document.getElementById('lyrics-style-section').style.display = 'block';
+
+    status.style.color = 'var(--green)';
+    status.textContent = `✓ ${count} baris lirik siap!`;
+    label.textContent = 'RE-GENERATE';
+    icon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+    icon.style.animation = '';
+    showToast(`✓ Lirik AI: ${count} baris`, 'success');
+
+  } catch (err) {
+    status.style.color = 'var(--red)';
+    status.textContent = '✕ Gagal: ' + (err.message || 'Coba lagi');
+    label.textContent = 'GENERATE LIRIK';
+    icon.innerHTML = '<polygon points="5,3 19,12 5,21"/>';
+    icon.style.animation = '';
+    showToast('Gagal generate lirik', 'error');
+  } finally {
+    isGeneratingLyrics = false;
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('btn-gen-lyrics').addEventListener('click', generateLyrics);
+
+// Clear lyrics button
+document.getElementById('btn-clear-lyrics').addEventListener('click', () => {
+  lyricsLines = []; lyricsFormat = ''; currentLyric = ''; prevLyric = ''; lyricAlpha = 0;
+  document.getElementById('lyrics-name').textContent = 'Upload .SRT / .LRC';
+  document.getElementById('lyrics-zone').classList.remove('loaded');
+  document.getElementById('lyrics-info').style.display = 'none';
+  document.getElementById('lyrics-style-section').style.display = 'none';
+  const status = document.getElementById('gen-status');
+  status.style.display = 'none'; status.style.color = 'var(--muted)';
+  document.getElementById('gen-label').textContent = 'GENERATE LIRIK';
+  showToast('Lirik dihapus');
+});
+
+// Lyrics upload (manual)
+document.getElementById('lyrics-input').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  const ext = file.name.split('.').pop().toLowerCase();
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const text = ev.target.result;
+    if (ext==='lrc') {
+      lyricsLines = parseLRC(text); lyricsFormat='LRC';
+    } else if (ext==='srt') {
+      lyricsLines = parseSRT(text); lyricsFormat='SRT';
+    } else {
+      // Try LRC first, then SRT
+      lyricsLines = parseLRC(text);
+      if (!lyricsLines.length) lyricsLines = parseSRT(text);
+      lyricsFormat = lyricsLines.length ? 'Auto' : '?';
+    }
+    const count = lyricsLines.length;
+    document.getElementById('lyrics-name').textContent = file.name;
+    document.getElementById('lyrics-zone').classList.add('loaded');
+    const info = document.getElementById('lyrics-info');
+    info.style.display='flex';
+    document.getElementById('lyr-count').textContent = count+' baris';
+    document.getElementById('lyr-format').textContent = lyricsFormat;
+    document.getElementById('lyrics-style-section').style.display = count ? 'block' : 'none';
+    showToast(`Lirik dimuat: ${count} baris (${lyricsFormat})`);
+  };
+  reader.readAsText(file, 'UTF-8');
+});
+
+// Text inputs
+document.getElementById('input-title').addEventListener('input', e => { title=e.target.value||'Untitled Track'; });
+document.getElementById('input-artist').addEventListener('input', e => { artist=e.target.value||'Unknown Artist'; });
+document.getElementById('lyrics-position').addEventListener('change', e => { lyricPosition=e.target.value; });
+
+// Play/Pause
+document.getElementById('btn-play').addEventListener('click', async () => {
+  if (isRecording) return;
+  if (!audioBuffer) { showToast('Upload audio dulu!','error'); return; }
+  if (audioCtx?.state==='suspended') await audioCtx.resume();
+  if (!isPlaying) {
+    playFrom(pauseOffset); isPlaying=true;
+    setStatus('playing','Playing');
+    document.getElementById('progress-wrap').classList.add('visible');
+  } else {
+    pauseOffset = getCurrentTime();
+    try{source.stop();}catch(e){}
+    isPlaying=false;
+    setStatus('','Paused');
+  }
+  updatePlayBtn();
+});
+
+// Stop
+document.getElementById('btn-stop').addEventListener('click', () => {
+  if (isRecording) return;
+  stopAudio(); updatePlayBtn();
+});
+
+// Restart
+document.getElementById('btn-restart').addEventListener('click', async () => {
+  if (isRecording) return;
+  if (!audioBuffer) return;
+  if (audioCtx?.state==='suspended') await audioCtx.resume();
+  stopAudio();
+  setTimeout(()=>{
+    pauseOffset=0; playFrom(0); isPlaying=true;
+    setStatus('playing','Playing');
+    document.getElementById('progress-wrap').classList.add('visible');
+    updatePlayBtn();
+  },50);
+});
+
+// Export
+document.getElementById('btn-export').addEventListener('click', async () => {
+  if (!audioBuffer) { showToast('Upload audio dulu!','error'); return; }
+  if (audioCtx?.state==='suspended') await audioCtx.resume();
+  if (isRecording) { cancelExport(); return; }
+  await startExport();
+});
+
+// Cancel export
+document.getElementById('btn-cancel-export').addEventListener('click', cancelExport);
+
+// Style buttons
+document.querySelectorAll('.style-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.style-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active'); vizStyle=btn.dataset.style; bgOffscreen=null;
+  });
+});
+
+// Color dots
+document.querySelectorAll('.color-dot').forEach(dot => {
+  dot.addEventListener('click', () => {
+    document.querySelectorAll('.color-dot').forEach(d=>d.classList.remove('active'));
+    dot.classList.add('active'); accentColor=dot.dataset.color;
+    document.documentElement.style.setProperty('--accent', accentColor);
+  });
+});
+
+// Toggle panel
+document.getElementById('toggle-panel').addEventListener('click', () => {
+  const panel=document.getElementById('panel'), body=document.body;
+  if (panel.classList.contains('hidden')) {
+    panel.classList.remove('hidden'); body.classList.add('panel-visible');
+  } else {
+    panel.classList.add('hidden'); body.classList.remove('panel-visible');
+  }
+});
+
+// Progress bar seek
+document.getElementById('progress-bar-bg').addEventListener('click', e => {
+  if (!audioBuffer||!audioCtx||isRecording) return;
+  const rect=e.currentTarget.getBoundingClientRect();
+  const pct=(e.clientX-rect.left)/rect.width;
+  const seekTo=pct*audioBuffer.duration;
+  pauseOffset=seekTo;
+  if (isPlaying) { playFrom(seekTo); startTime=audioCtx.currentTime-seekTo; }
+});
+
+// Keyboard shortcuts
+window.addEventListener('keydown', e => {
+  if (e.target.tagName==='INPUT'||e.target.tagName==='SELECT') return;
+  if (e.code==='Space') { e.preventDefault(); document.getElementById('btn-play').click(); }
+  if (e.code==='KeyH') { document.getElementById('toggle-panel').click(); }
+  if (e.code==='KeyR') { document.getElementById('btn-restart').click(); }
+  if (e.code==='KeyE') { document.getElementById('btn-export').click(); }
+});
+</script>
+</body>
+</html>
